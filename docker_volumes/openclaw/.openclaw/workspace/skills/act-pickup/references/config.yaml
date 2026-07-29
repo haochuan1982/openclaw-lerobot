@@ -3,32 +3,16 @@
 # Relative paths are resolved against the skill directory (the parent of scripts/).
 
 model:
-  model_path: references/openvino   # exported ACT policy (act.xml / act.bin / manifest.json)
-  policy_name: act
-  backend: openvino
-  device: GPU                       # OpenVINO device: GPU, CPU, AUTO, ...
+  model_path: references/openvino   # exported ACT policy dir (contains act.xml / act.bin)
+  device: GPU                       # OpenVINO device: GPU, CPU, NPU, AUTO, ...
 
-# Cameras consumed by the ACT policy. Each `name` must match one of the model's
-# image inputs (images.<name>): top, head, right, left.
-#   - realsense  -> identified by `serial_number`
-#   - usb_camera -> identified by `fingerprint` (device path)
+# Cameras consumed by the ACT policy, as name -> OpenCV device id (/dev/videoN).
+# Names MUST be top / front / head to match the model's image inputs (see ActModel.py).
+# Set these to the actual /dev/videoN indices on this host.
 cameras:
-  - name: top
-    driver: realsense
-    serial_number: "261222078668"
-    payload: {width: 640, height: 480, fps: 30}
-  - name: right
-    driver: usb_camera
-    fingerprint: /dev/video6
-    payload: {width: 640, height: 480, fps: 30}
-  - name: left
-    driver: usb_camera
-    fingerprint: /dev/video8
-    payload: {width: 640, height: 480, fps: 30}
-  - name: head
-    driver: usb_camera
-    fingerprint: /dev/video10
-    payload: {width: 640, height: 480, fps: 30}
+  top: 2
+  front: 6
+  head: 8
 
 # Inference/control loop tuning.
 pick:
