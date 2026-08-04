@@ -458,6 +458,6 @@ app = create_app()
 
 
 if __name__ == "__main__":
-    host = os.getenv("SOARM_API_HOST", "127.0.0.1")
+    host = os.getenv("SOARM_API_HOST", "0.0.0.0")
     port = int(os.getenv("SOARM_API_PORT", "8000"))
     app.run(host=host, port=port, threaded=True, use_reloader=False)

@@ -56,7 +56,7 @@
             480,
             640
           ],
-          "name": "images.head",
+          "name": "images.front",
           "dtype": "float32"
         }
       },
@@ -69,20 +69,7 @@
             480,
             640
           ],
-          "name": "images.right",
-          "dtype": "float32"
-        }
-      },
-      {
-        "class_path": "physicalai.inference.data.features.InferenceFeature",
-        "init_args": {
-          "ftype": "VISUAL",
-          "shape": [
-            3,
-            480,
-            640
-          ],
-          "name": "images.left",
+          "name": "images.header",
           "dtype": "float32"
         }
       }

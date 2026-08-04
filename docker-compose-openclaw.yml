@@ -34,6 +34,8 @@ services:
       - "true"
       - --enable_tool_guided_generation
       - "true"
+      - --cache_size
+      - "8"
 
   openclaw-gateway:
     #image: ${OPENCLAW_IMAGE:-openclaw:local}
@@ -53,14 +55,12 @@ services:
       OPENAI_API_BASE_URL: http://ovms:8000/v3
       OPENCLAW_API_KEY: unused
       OPENCLAW_MODEL: OpenVINO/Qwen3-Coder-30B-A3B-Instruct-int4-ov
-      PATH: ${GO_PATH}:${CONDA_DIR}/bin:$CONDA_DIR/envs/lerobot/bin
-      MANPATH: ${BREW_MANPATH}
-      INFOPATH: ${BREW_INFOPATH}
-      CONDA_DIR: ${CONDA_DIR}
       ALL_PROXY: http://proxy-ir.intel.com:912
       HTTP_PROXY: http://proxy-ir.intel.com:912
       HTTPS_PROXY: http://proxy-ir.intel.com:912
-      NO_PROXY: "localhost,127.0.0.1,ovms,172.19.0.0/16,*.intel.com"
+      NO_PROXY: "localhost,127.0.0.1,ovms,host.docker.internal,172.17.0.0/16,172.18.0.0/16,172.19.0.0/16,*.intel.com"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ${OPENCLAW_CONFIG_DIR}:/home/node/.openclaw
       - ${OPENCLAW_WORKSPACE_DIR}:/home/node/.openclaw/workspace
@@ -114,7 +114,6 @@ services:
     stdin_open: true
     tty: true
     init: true
-    # Keep container alive with a background tail, then exec openclaw commands into it
     entrypoint: ["/bin/sh", "-c", "tail -f /dev/null"]
     command: []
 
@@ -127,11 +126,9 @@ services:
     ports:
       - "3000:8080"
     environment:
-      # 与 OVMS 文档一致：base_url 指向 /v3，请求会发到 /v3/chat/completions
       - OPENAI_API_BASE_URL=http://ovms:8000/v3
       - OPENAI_API_KEY=unused
       - WEBUI_SECRET_KEY=${WEBUI_SECRET_KEY:-change-me-use-openssl-rand-hex-32}
-      # 未部署 Ollama 时可关闭，避免界面干扰
       - ENABLE_OLLAMA_API=false
       - MOE_USE_MICRO_GEMM_PREFILL=0
       - HF_TOKEN=${HF_TOKEN}

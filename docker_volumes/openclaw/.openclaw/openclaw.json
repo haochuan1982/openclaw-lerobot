@@ -40,5 +40,16 @@
         "enabled": true
       }
     }
+  },
+  "tools": {
+    "allow": [
+      "exec",
+      "read",
+      "write",
+      "edit",
+      "apply_patch",
+      "dir_list",
+      "process"
+    ]
   }
 }

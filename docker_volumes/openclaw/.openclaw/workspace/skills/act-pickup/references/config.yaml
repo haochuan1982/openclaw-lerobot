@@ -10,7 +10,7 @@ model:
 # Names MUST be top / front / head to match the model's image inputs (see ActModel.py).
 # Set these to the actual /dev/videoN indices on this host.
 cameras:
-  top: 2
+  top: 2 
   front: 6
   head: 8
 

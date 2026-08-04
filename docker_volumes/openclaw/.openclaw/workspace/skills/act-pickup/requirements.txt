@@ -9,23 +9,23 @@
 # otherwise ROS's eigenpy shadows pinocchio's and import fails.
 
 # Web API
-flask==3.1.3
+flask
 
 # Config + arrays
-PyYAML==6.0.3
+PyYAML
 # MUST stay <2: the pinocchio/eigenpy native extensions are built against NumPy 1.x
 # and segfault under NumPy 2.x.
-numpy==1.26.4
+numpy
 
 # Cameras (CameraManager.py) + OpenVINO ACT inference (ActModel.py)
-opencv-python==5.0.0.93
-openvino==2026.2.1
+opencv-python
+openvino
 
 # Robot driver (SO-101 follower) with the Feetech servo backend
-lerobot[feetech]==0.6.0
+lerobot[feetech]
 
 # Robotics Pinocchio for URDF forward kinematics / joint limits.
 # IMPORTANT: the real library is the PyPI package `pin` (it provides `import pinocchio`).
 # Do NOT install the PyPI package literally named `pinocchio` — that is an unrelated
 # imposter (v0.x, no buildModelFromUrdf).
-pin==4.1.0
+pin

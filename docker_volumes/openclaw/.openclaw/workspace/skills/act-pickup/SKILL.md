@@ -9,15 +9,31 @@ Use the existing SOARM API to control the robotic arm directly.
 
 ## ⚙️ Configuration Notes
 
-**Default Local Setup (when on same machine):**
-- API Base URL: `http://localhost:8000`
+**API Base URL: `http://host.docker.internal:8000`**
+
+OpenClaw runs inside a container, but the SOARM API daemon runs on the **host**
+(it owns the `/dev/ttyACM*` serial link and the 4 USB cameras). So `localhost:8000`
+from inside the container points at the container itself and will always fail with
+`Connection refused` — always use `host.docker.internal:8000`.
+
+This name is provided by `extra_hosts: host.docker.internal:host-gateway` in
+`docker-compose-openclaw.yml` and resolves to the docker bridge gateway (the host).
+If it ever fails to resolve, check that entry is present and the container was
+recreated (not just restarted) after it was added.
+
+**Do NOT diagnose this with `nslookup`, `dig`, or `host`.** They are not installed
+in this image, and they query DNS servers only -- they never read `/etc/hosts`,
+which is where Docker injects `host.docker.internal`. So they report failure even
+when the name resolves perfectly and `curl` works. Use `getent hosts
+host.docker.internal` (which follows the real NSS lookup order, files first) or
+just `curl` the endpoint. A `command not found` error is not a resolution failure.
 
 ## 🔍 Key APIs & Examples
 
 ### Read Current State
 
 ```bash
-curl -sS http://localhost:8000/joints
+curl -sS http://host.docker.internal:8000/joints
 ```
 
 Returns current joint values and XYZ end-effector position.
@@ -27,7 +43,7 @@ Returns current joint values and XYZ end-effector position.
 ### Move To a Position By Joint Angles
 
 ```bash
-curl -sS -X POST http://localhost:8000/move/joints \
+curl -sS -X POST http://host.docker.internal:8000/move/joints \
   -H 'Content-Type: application/json' \
   -d '{"angles":[0,0,0,0,0,0]}'
 ```
@@ -49,15 +65,15 @@ curl -sS -X POST http://localhost:8000/move/joints \
 Return to `initial`:
 
 ```bash
-curl -sS -X POST http://localhost:8000/move/joints \
+curl -sS -X POST http://host.docker.internal:8000/move/joints \
   -H 'Content-Type: application/json' \
-  -d '{"angles":[0,-104,95,65,-95,10]}'
+  -d '{"angles":[0,-104,95,65,0,10]}'
 ```
 
 Return to `top_down`:
 
 ```bash
-curl -sS -X POST http://localhost:8000/move/joints \
+curl -sS -X POST http://host.docker.internal:8000/move/joints \
   -H 'Content-Type: application/json' \
   -d '{"angles":[0,-50,30,90,-95,70]}'
 ```
@@ -67,7 +83,7 @@ curl -sS -X POST http://localhost:8000/move/joints \
 ### Trigger a Pick Task (ACT model)
 
 ```bash
-curl -sS -X POST http://localhost:8000/pick
+curl -sS -X POST http://host.docker.internal:8000/pick
 ```
 
 Runs the ACT inference pick pipeline (ports `~/workspace/finetune/pipeline/main.py`):
@@ -89,7 +105,7 @@ ACT model, so the first request takes a few seconds longer.
 ### Stop the Running Pick Task
 
 ```bash
-curl -sS -X POST http://localhost:8000/pick/stop
+curl -sS -X POST http://host.docker.internal:8000/pick/stop
 ```
 
 Signals the active pick loop to stop. `stopping` is `true` if a task was running.
@@ -99,7 +115,7 @@ Signals the active pick loop to stop. `stopping` is `true` if a task was running
 ### Pick Task Status
 
 ```bash
-curl -sS http://localhost:8000/status
+curl -sS http://host.docker.internal:8000/status
 ```
 
 Returns `{ "running": bool, "last_result": {...} }`. `last_result` includes `steps`
@@ -111,26 +127,26 @@ executed and whether the loop was `stopped` early.
 
 ### Return to initial position
 ```bash
-curl -sS -X POST http://localhost:8000/move/joints \
+curl -sS -X POST http://host.docker.internal:8000/move/joints \
   -H 'Content-Type: application/json' \
-  -d '{"angles":[0,-104,95,65,-95,10]}'
+  -d '{"angles":[0,-104,95,65,0,10]}'
 ```
 
 ### Return to top-down position
 ```bash
-curl -sS -X POST http://localhost:8000/move/joints \
+curl -sS -X POST http://host.docker.internal:8000/move/joints \
   -H 'Content-Type: application/json' \
   -d '{"angles":[0,-50,30,90,-95,70]}'
 ```
 
 ### Read current position
 ```bash
-curl -sS http://localhost:8000/joints
+curl -sS http://host.docker.internal:8000/joints
 ```
 
 ### Disconnect the arm
 ```bash
-curl -sS -X POST http://localhost:8000/disconnect
+curl -sS -X POST http://host.docker.internal:8000/disconnect
 ```
 
 ---
