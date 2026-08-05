@@ -3,8 +3,7 @@
     "controlUi": {
       "allowedOrigins": [
         "http://localhost:18789",
-        "http://127.0.0.1:18789",
-        "http://10.239.167.19:18789"
+        "http://127.0.0.1:18789"
       ],
       "dangerouslyAllowHostHeaderOriginFallback": true
     },
@@ -20,8 +19,8 @@
         "api": "openai-completions",
         "models": [
           {
-            "id": "OpenVINO/Qwen3-Coder-30B-A3B-Instruct-int4-ov",
-            "name": "Qwen3-Coder-30B-A3B-Instruct-int4-ov"
+            "id": "OpenVINO/Qwen3-30B-A3B-Instruct-2507-int4-ov",
+            "name": "Qwen3-30B-A3B-Instruct-2507-int4-ov"
           }
         ]
       }
@@ -30,7 +29,7 @@
   "agents": {
     "defaults": {
       "model": {
-        "primary": "openai/OpenVINO/Qwen3-Coder-30B-A3B-Instruct-int4-ov"
+        "primary": "openai/OpenVINO/Qwen3-30B-A3B-Instruct-2507-int4-ov"
       }
     }
   },

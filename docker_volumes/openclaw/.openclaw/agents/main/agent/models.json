@@ -73,17 +73,6 @@
           }
         }
       ]
-    },
-    "openai": {
-      "baseUrl": "http://ovms:8000/v3",
-      "apiKey": "unused",
-      "api": "openai-completions",
-      "models": [
-        {
-          "id": "OpenVINO/Qwen3-Coder-30B-A3B-Instruct-int4-ov",
-          "name": "Qwen3-Coder-30B-A3B-Instruct-int4-ov"
-        }
-      ]
     }
   }
 }

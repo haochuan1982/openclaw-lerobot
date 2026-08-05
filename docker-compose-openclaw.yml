@@ -19,7 +19,7 @@ services:
       - MOE_USE_MICRO_GEMM_PREFILL=0
     command:
       - --source_model
-      - OpenVINO/Qwen3-Coder-30B-A3B-Instruct-int4-ov
+      - OpenVINO/Qwen3-30B-A3B-Instruct-2507-int4-ov
       - --model_repository_path
       - models
       - --task
@@ -29,7 +29,7 @@ services:
       - --target_device
       - GPU
       - --tool_parser
-      - qwen3coder
+      - hermes3
       - --enable_prefix_caching
       - "true"
       - --enable_tool_guided_generation
@@ -54,7 +54,7 @@ services:
       OPENCLAW_MODEL_PROVIDER: openai
       OPENAI_API_BASE_URL: http://ovms:8000/v3
       OPENCLAW_API_KEY: unused
-      OPENCLAW_MODEL: OpenVINO/Qwen3-Coder-30B-A3B-Instruct-int4-ov
+      OPENCLAW_MODEL: OpenVINO/Qwen3-30B-A3B-Instruct-2507-int4-ov
       ALL_PROXY: http://proxy-ir.intel.com:912
       HTTP_PROXY: http://proxy-ir.intel.com:912
       HTTPS_PROXY: http://proxy-ir.intel.com:912
