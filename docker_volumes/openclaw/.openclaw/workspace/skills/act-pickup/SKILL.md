@@ -87,7 +87,7 @@ curl -sS -X POST http://host.docker.internal:8000/pick
 ```
 
 Runs the ACT inference pick pipeline (ports `~/workspace/finetune/pipeline/main.py`):
-reads normalized joint state + 4 camera frames (`top`, `head`, `right`, `left`) at
+reads normalized joint state + 3 camera frames (`top`, `head`, `right`) at
 30 Hz, feeds them to the OpenVINO ACT policy, and streams the predicted action chunks
 back to the arm until the object is picked or the step cap is reached.
 
@@ -169,8 +169,8 @@ When pairing your SOARM device with OpenClaw:
     └── SKILL.md
     ```
 2. **Prepare the lerobot env** (needs `lerobot`, `physicalai`, `openvino`, `pyyaml`, `flask`, and optionally `pinocchio` for the XYZ readout)
-3. **Edit `references/config.yaml`** to set the ACT model settings and the 4 camera
-   inputs — `top` (RealSense `serial_number`), `head`/`right`/`left` (USB `fingerprint`
+3. **Edit `references/config.yaml`** to set the ACT model settings and the 3 camera
+   inputs — `top`/`head`/`right` (USB `fingerprint`
    device paths) — plus loop tuning. Override its location with `SOARM_CONFIG`.
 4. **Launch the server** from the skill root:
     ```bash

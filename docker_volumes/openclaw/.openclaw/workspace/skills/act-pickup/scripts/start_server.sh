@@ -3,6 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LEROBOT_ROOT="${LEROBOT_ROOT:-${HOME}/lerobot}"
+CONDA_ENV="${CONDA_ENV:-openclaw-physicalai}"
 #CONDA_BIN="${CONDA_BIN:-}"
 CONDA_BIN="${CONDA_BIN:-/opt/miniconda3/bin/conda}"
 
@@ -24,6 +25,8 @@ export SOARM_PORT="${SOARM_PORT:-/dev/ttyACM0}"
 #export SOARM_ID="${SOARM_ID:-openclaw_soarm}"
 export SOARM_ID="${SOARM_ID:-my_awesome_follower_arm}"
 export SOARM_SKIP_CALIBRATION="${SOARM_SKIP_CALIBRATION:-1}"
+# stream print()/log output to the terminal instead of buffering it
+export PYTHONUNBUFFERED=1
 if [[ -d "${LEROBOT_ROOT}" ]]; then
   export PYTHONPATH="${LEROBOT_ROOT}:${PYTHONPATH:-}"
 fi
@@ -49,4 +52,4 @@ if [[ -n "${PORT_PID}" ]]; then
   exit 1
 fi
 
-exec "${CONDA_BIN}" run -n lerobot python "${API_SCRIPT}"
+exec "${CONDA_BIN}" run --no-capture-output -n "${CONDA_ENV}" python -u "${API_SCRIPT}"

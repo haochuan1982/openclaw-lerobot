@@ -25,6 +25,11 @@ openvino
 # and the exported-policy loader (physicalai.inference.InferenceModel).
 physicalai
 
+# Shared-memory transport behind SharedCamera. physicalai imports it lazily
+# (importlib.import_module) and does NOT declare it, so a missing iceoryx2 shows
+# up only as `cam.connect()` failing to start the camera publisher.
+iceoryx2==0.9.3
+
 # Robotics Pinocchio for URDF forward kinematics / joint limits.
 # IMPORTANT: the real library is the PyPI package `pin` (it provides `import pinocchio`).
 # Do NOT install the PyPI package literally named `pinocchio` — that is an unrelated

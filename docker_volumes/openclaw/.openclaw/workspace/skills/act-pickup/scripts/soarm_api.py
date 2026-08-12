@@ -202,6 +202,7 @@ class ActPickEngine:
     def run(self, controller: SoArmController, stop_event: threading.Event) -> dict:
         self.ensure_ready()
 
+        print("ok ensure ready")
         current_inputs: dict[str, np.ndarray] = {}
         inference_busy = [False]
         infer_stop = threading.Event()
@@ -229,7 +230,7 @@ class ActPickEngine:
 
         step = 0
         try:
-            while not stop_event.is_set() and step < PICK_MAX_STEPS:
+            while not stop_event.is_set(): # and step < PICK_MAX_STEPS:
                 loop_start = time.time()
 
                 if self.result_queue.qsize() < ACTION_QUEUE_THRESHOLD and not inference_busy[0]:
