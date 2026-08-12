@@ -186,7 +186,7 @@ class ActPickEngine:
         step = 0
         with controller.lock:
             try:
-                while not stop_event.is_set() and step < PICK_MAX_STEPS:
+                while not stop_event.is_set(): # and step < PICK_MAX_STEPS:
                     loop_start = time.time()
                     inputs = self._read_inputs(controller)
                     if inputs is None:

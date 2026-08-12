@@ -18,7 +18,7 @@ class CameraManager:
 
         Args:
             camera_mapping: Dict mapping camera name to device ID
-                           Example: {'top': 8, 'front': 6, 'head': 2}
+                           Example: {'top': 4, 'right': 8, 'head': 6}
         """
         self.cameras = {}
         self.camera_mapping = camera_mapping

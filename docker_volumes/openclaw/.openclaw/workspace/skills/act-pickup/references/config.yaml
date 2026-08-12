@@ -7,15 +7,16 @@ model:
   device: GPU                       # OpenVINO device: GPU, CPU, NPU, AUTO, ...
 
 # Cameras consumed by the ACT policy, as name -> OpenCV device id (/dev/videoN).
-# Names MUST be top / front / head to match the model's image inputs (see ActModel.py).
+# Each name MUST match one of the model's image inputs (see the `images.*` entries in
+# references/openvino/manifest.json); ActModel.py maps ports to these names at runtime.
 # Set these to the actual /dev/videoN indices on this host.
 cameras:
-  top: 2 
-  front: 6
-  head: 8
+  top: 4 
+  right: 8
+  head: 6
 
 # Inference/control loop tuning.
 pick:
-  control_frequency: 30       # Hz
+  control_frequency: 32       # Hz
   action_queue_threshold: 1   # keep the action queue topped up above this depth
   max_steps: 900              # hard cap on a single pick (~30 s at 30 Hz)

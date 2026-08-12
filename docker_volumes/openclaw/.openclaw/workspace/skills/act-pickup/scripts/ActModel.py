@@ -23,6 +23,14 @@ class ACTModelInference:
         self.input_ports = {inp.any_name: inp for inp in self.compiled_model.inputs}
         self.output_port = self.compiled_model.output(0)
 
+        # Split ports into the state input and the image inputs. Image ports are
+        # matched to camera names at inference time from the images_dict keys,
+        # so no camera name is hardcoded here.
+        self.state_port = next(
+            (name for name in self.input_ports if 'state' in name.lower()), None
+        )
+        self.image_ports = [name for name in self.input_ports if name != self.state_port]
+
         print(f"✓ Loaded OpenVINO model from {self.model_path}")
         print(f"  Input shapes:")
         for name, port in self.input_ports.items():
@@ -30,6 +38,19 @@ class ACTModelInference:
         print(f"  Output shape: {self.output_port.shape}")
 
         self.target_size = 384  # Model expects 384x384 images
+
+    @staticmethod
+    def _match_camera(port_name, camera_names):
+        """
+        Find the camera name that belongs to a model image port, e.g. the port
+        'images.top' matches the camera 'top'. The longest match wins so that
+        e.g. 'wrist_cam' is preferred over 'cam' when both are configured.
+        """
+        port_lower = port_name.lower()
+        matches = [name for name in camera_names if name.lower() in port_lower]
+        if not matches:
+            return None
+        return max(matches, key=len)
 
     def preprocess_image(self, image):
         """
@@ -63,30 +84,36 @@ class ACTModelInference:
         # Validate inputs
         if state is None:
             raise ValueError("state cannot be None")
-        required_keys = ['top', 'front', 'head']
-        missing_keys = [k for k in required_keys if k not in images_dict]
-        if missing_keys:
-            raise ValueError(f"Missing required camera images: {missing_keys}")
+        if not images_dict:
+            raise ValueError("images_dict cannot be empty")
 
-        # Build inputs dict - dynamically match port names to image keys
+        # Map each model image port to a camera name from images_dict (the camera
+        # names come from the `cameras:` block in config.yaml).
+        camera_names = list(images_dict.keys())
+        port_to_camera = {
+            port_name: self._match_camera(port_name, camera_names)
+            for port_name in self.image_ports
+        }
+        unmatched = [p for p, cam in port_to_camera.items() if cam is None]
+        if unmatched:
+            raise ValueError(
+                f"No camera image supplied for model input(s) {unmatched}; "
+                f"available cameras: {camera_names}"
+            )
+
+        # Build inputs dict
         t0 = time.time()
         inputs = {}
 
         # Add state input
-        for port_name in self.input_ports.keys():
-            if 'state' in port_name.lower():
-                inputs[port_name] = state.reshape(1, 6).astype(np.float32)
-                break
+        if self.state_port is not None:
+            inputs[self.state_port] = state.reshape(1, 6).astype(np.float32)
 
-        # Add image inputs - map model port names to our camera names
-        for port_name in self.input_ports.keys():
-            port_lower = port_name.lower()
-            if 'top' in port_lower:
-                inputs[port_name] = self.preprocess_image(images_dict['top']).reshape(1, 3, 384, 384)
-            elif 'front' in port_lower:
-                inputs[port_name] = self.preprocess_image(images_dict['front']).reshape(1, 3, 384, 384)
-            elif 'head' in port_lower or 'wrist' in port_lower:
-                inputs[port_name] = self.preprocess_image(images_dict['head']).reshape(1, 3, 384, 384)
+        # Add image inputs
+        for port_name, camera_name in port_to_camera.items():
+            inputs[port_name] = self.preprocess_image(
+                images_dict[camera_name]
+            ).reshape(1, 3, self.target_size, self.target_size)
 
         t_preprocess = (time.time() - t0) * 1000  # ms
 
