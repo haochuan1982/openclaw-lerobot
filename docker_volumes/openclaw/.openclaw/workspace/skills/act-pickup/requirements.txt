@@ -1,4 +1,5 @@
-# Dependencies for the act-pickup SOARM API (scripts/soarm_api.py + ActModel.py + CameraManager.py).
+# Dependencies for the act-pickup SOARM API
+# (scripts/soarm_api.py + lerobot_arm_controller.py + model_utils.py).
 # Install into the skill venv:
 #     python -m venv .venv           # or: uv venv
 #     source .venv/bin/activate
@@ -17,12 +18,12 @@ PyYAML
 # and segfault under NumPy 2.x.
 numpy
 
-# Cameras (CameraManager.py) + OpenVINO ACT inference (ActModel.py)
-opencv-python
+# OpenVINO runtime behind physicalai.inference
 openvino
 
-# Robot driver (SO-101 follower) with the Feetech servo backend
-lerobot[feetech]
+# Cameras (physicalai.capture.SharedCamera), SO-101 driver (physicalai.robot.so101)
+# and the exported-policy loader (physicalai.inference.InferenceModel).
+physicalai
 
 # Robotics Pinocchio for URDF forward kinematics / joint limits.
 # IMPORTANT: the real library is the PyPI package `pin` (it provides `import pinocchio`).

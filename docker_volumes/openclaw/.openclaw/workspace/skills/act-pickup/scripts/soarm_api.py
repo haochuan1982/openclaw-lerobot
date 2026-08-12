@@ -20,20 +20,24 @@ try:
 except ImportError:  # pinocchio only powers the optional XYZ end-effector readout
     pin = None
 
-from lerobot.robots.so_follower import SO101Follower, SO101FollowerConfig
+from physicalai.capture import CameraType, ColorMode, SharedCamera
+from physicalai.capture.errors import CaptureError
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
-# CameraManager / ACTModelInference live alongside this file in scripts/.
+# lerobot_arm_controller / model_utils live alongside this file in scripts/.
 sys.path.insert(0, str(SCRIPT_DIR))
-from CameraManager import CameraManager
-from ActModel import ACTModelInference
+from lerobot_arm_controller import LeRobotArmController
+from model_utils import load_inference_model
 
 
 SKILL_DIR = SCRIPT_DIR.parent
 REFERENCES_DIR = SKILL_DIR / "references"
 URDF_PATH = REFERENCES_DIR / "so101_new_calib.urdf"
 CONFIG_PATH = Path(os.getenv("SOARM_CONFIG", str(REFERENCES_DIR / "config.yaml")))
+CALIBRATION_PATH = Path(
+    os.getenv("SOARM_CALIBRATION", str(REFERENCES_DIR / "robot_calibration.json"))
+)
 
 EE_FRAME = "gripper_frame_link"
 ARM_JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"]
@@ -51,6 +55,8 @@ def _load_config() -> dict:
     if not model_path.is_absolute():
         model_path = SKILL_DIR / model_path
     model["model_path"] = str(model_path)
+    model.setdefault("policy_name", "act")
+    model.setdefault("backend", "openvino")
     model.setdefault("device", "GPU")
     cfg["model"] = model
     cfg["cameras"] = cfg.get("cameras") or {}
@@ -60,11 +66,43 @@ def _load_config() -> dict:
 
 CONFIG = _load_config()
 MODEL_CONFIG = CONFIG["model"]
-# name -> OpenCV device id (/dev/videoN); names must match the model's image inputs.
-CAMERA_MAPPING = CONFIG["cameras"]
+# name -> SharedCamera spec (driver + fingerprint/serial_number + payload);
+# names must match the model's image inputs (images.<name> in manifest.json).
+CAMERA_CONFIGS = CONFIG["cameras"]
 CONTROL_FREQUENCY = int(CONFIG["pick"].get("control_frequency", 30))  # Hz
 ACTION_QUEUE_THRESHOLD = int(CONFIG["pick"].get("action_queue_threshold", 1))
 PICK_MAX_STEPS = int(CONFIG["pick"].get("max_steps", 30 * CONTROL_FREQUENCY))  # ~30 s cap
+
+_DRIVER_TO_CAMERA_TYPE = {
+    "usb_camera": CameraType.UVC,
+    "realsense": CameraType.REALSENSE,
+    "basler": CameraType.BASLER,
+}
+
+
+def _build_shared_camera(config: dict[str, Any]) -> SharedCamera:
+    """Build a SharedCamera subscriber from one `cameras:` entry in config.yaml."""
+    driver = config["driver"]
+    try:
+        camera_type = _DRIVER_TO_CAMERA_TYPE[driver]
+    except KeyError:
+        raise ValueError(f"unsupported camera driver {driver!r}") from None
+
+    payload = config.get("payload") or {}
+    camera_kwargs = {k: v for k, v in payload.items() if v is not None}
+    if camera_type == CameraType.UVC:
+        camera_kwargs["device"] = config["fingerprint"]
+    else:
+        camera_kwargs["serial_number"] = config["serial_number"]
+
+    return SharedCamera(
+        camera_type,
+        color_mode=ColorMode.RGB,
+        validate_on_connect=True,
+        overwrite_settings=True,
+        idle_timeout=5.0,
+        **camera_kwargs,
+    )
 
 
 class PickTaskManager:
@@ -112,63 +150,69 @@ class ActPickEngine:
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
-        self.cameras: CameraManager | None = None
-        self.model: ACTModelInference | None = None
+        # keyed by the policy input name, e.g. "images.top"
+        self.cameras: dict[str, SharedCamera] = {}
+        self.model: Any | None = None
         self.ready = False
         self.error: str | None = None
+        self.result_queue: queue.Queue | None = None
 
     def ensure_ready(self) -> None:
         with self.lock:
             if self.ready:
                 return
             try:
-                self.cameras = CameraManager(CAMERA_MAPPING)
-                time.sleep(1.0)  # let camera reader threads warm up
-                self.model = ACTModelInference(
-                    MODEL_CONFIG["model_path"],
-                    device=MODEL_CONFIG["device"],
-                )
+                for name, cam_cfg in CAMERA_CONFIGS.items():
+                    cam = _build_shared_camera(cam_cfg)
+                    self.cameras[f"images.{name}"] = cam
+                    cam.connect()
+                    time.sleep(1.0)  # camera warmup
+                    print(f"✓ Camera '{name}' connected")
+                self.model = load_inference_model(MODEL_CONFIG)
                 self.ready = True
                 self.error = None
+                self.result_queue = queue.Queue()
             except Exception as exc:  # noqa: BLE001
                 self.error = str(exc)
                 self.close()
                 raise
 
     def close(self) -> None:
-        if self.cameras is not None:
+        for cam in self.cameras.values():
             try:
-                self.cameras.close()
+                cam.disconnect()
             except Exception:  # noqa: BLE001, S110
                 pass
-        self.cameras = None
+        self.cameras = {}
         self.model = None
         self.ready = False
 
-    def _read_inputs(self, controller: SoArmController) -> dict[str, Any] | None:
-        # ACTModelInference does its own preprocessing, so it wants the normalized
-        # joint state (as the policy was trained) and raw BGR camera frames.
-        frames = self.cameras.read_frames(max_age=0.1)
-        if frames is None:
-            return None
-        state = controller.read_state_normalized()
-        return {"state": state, "images": frames}
+
+    def _read_inputs(self, controller: SoArmController) -> dict[str, np.ndarray]:
+        with controller.lock:
+            state = controller.read_state_normalized()
+        inputs: dict[str, Any] = {"state": state[np.newaxis]}  # [6] -> [1, 6]
+        for key, cam in self.cameras.items():
+            frame = cam.read_latest()
+            inputs[key] = np.ascontiguousarray(
+                frame.data.transpose(2, 0, 1).astype(np.float32)[np.newaxis] / 255
+            )
+        return inputs
 
     def run(self, controller: SoArmController, stop_event: threading.Event) -> dict:
         self.ensure_ready()
 
-        result_queue: queue.Queue = queue.Queue()
-        current_inputs: dict[str, Any] = {}
+        current_inputs: dict[str, np.ndarray] = {}
         inference_busy = [False]
         infer_stop = threading.Event()
 
         def run_inference() -> None:
-            if result_queue.qsize() < ACTION_QUEUE_THRESHOLD and not inference_busy[0] and current_inputs:
+            if self.result_queue.qsize() < ACTION_QUEUE_THRESHOLD and not inference_busy[0] and current_inputs:
                 inference_busy[0] = True
                 try:
-                    actions = self.model.infer(current_inputs["state"], current_inputs["images"])
+                    actions = self.model.predict_action_chunk(dict(current_inputs))
                     for action in actions:
-                        result_queue.put(action)
+                        self.result_queue.put(action)
                 finally:
                     inference_busy[0] = False
 
@@ -184,26 +228,27 @@ class ActPickEngine:
         infer_thread.start()
 
         step = 0
-        with controller.lock:
-            try:
-                while not stop_event.is_set() and step < PICK_MAX_STEPS:
-                    loop_start = time.time()
-                    inputs = self._read_inputs(controller)
-                    if inputs is None:
-                        time.sleep(0.01)
-                        continue
-                    current_inputs = inputs
-                    try:
-                        action = result_queue.get(timeout=1.0)
-                    except queue.Empty:
-                        continue
+        try:
+            while not stop_event.is_set() and step < PICK_MAX_STEPS:
+                loop_start = time.time()
+
+                if self.result_queue.qsize() < ACTION_QUEUE_THRESHOLD and not inference_busy[0]:
+                    current_inputs = self._read_inputs(controller)
+                elif self.result_queue.qsize() > 90 and current_inputs:
+                    current_inputs = {}
+
+                try:
+                    action = self.result_queue.get(timeout=1.0)
+                except queue.Empty:
+                    continue
+                with controller.lock:
                     controller.send_action_normalized(np.asarray(action, dtype=np.float32))
-                    step += 1
-                    elapsed = time.time() - loop_start
-                    time.sleep(max(0.0, (1.0 / CONTROL_FREQUENCY) - elapsed))
-            finally:
-                infer_stop.set()
-                infer_thread.join(timeout=1.0)
+                step += 1
+                elapsed = time.time() - loop_start
+                time.sleep(max(0.0, (1.0 / CONTROL_FREQUENCY) - elapsed))
+        finally:
+            infer_stop.set()
+            infer_thread.join(timeout=1.0)
 
         return {
             "ok": True,
@@ -212,37 +257,31 @@ class ActPickEngine:
             "stopped": stop_event.is_set(),
         }
 
-
 class SoArmController:
-    def __init__(self, port: str, robot_id: str, skip_calibration: bool):
+    def __init__(self, port: str, calibration_path: Path):
         self.lock = threading.Lock()
         self.has_fk = pin is not None
         if self.has_fk:
             self.model = pin.buildModelFromUrdf(str(URDF_PATH))
             self.data = self.model.createData()
             self.frame_id = self.model.getFrameId(EE_FRAME)
-        self.robot = SO101Follower(
-            SO101FollowerConfig(
-                port=port,
-                id=robot_id,
-                calibration_dir=REFERENCES_DIR,
-                disable_torque_on_disconnect=True,
-                use_degrees=False,
-            )
-        )
-        self.robot.connect(calibrate=not skip_calibration)
+        self.robot = LeRobotArmController(port=port, calibration_path=str(calibration_path))
+        self.robot.connect()
 
     def close(self) -> None:
-        if self.robot.is_connected:
+        if self.robot.is_connected():
             self.robot.disconnect()
 
-    def read_state_normalized(self) -> np.ndarray:
-        observation = self.robot.get_observation()
-        return np.array([observation[f"{name}.pos"] for name in JOINTS], dtype=np.float32)
+    def is_connected(self) -> bool:
+        return self.robot.is_connected()
+
+    def read_state_normalized(self) -> np.ndarray | None:
+        # LeRobotArmController returns the 6 joints in normalized units
+        # (body [-100, 100], gripper [0, 100]) or None on a read timeout.
+        return self.robot.read_joint_positions()
 
     def send_action_normalized(self, action: np.ndarray) -> None:
-        action_dict = {f"{name}.pos": float(action[i]) for i, name in enumerate(JOINTS)}
-        self.robot.send_action(action_dict)
+        self.robot.send_joint_positions(np.asarray(action, dtype=np.float32))
 
     def _fk_position(self, q: np.ndarray) -> np.ndarray:
         pin.forwardKinematics(self.model, self.data, q)
@@ -265,16 +304,16 @@ class SoArmController:
     # --- Unit conversions. Internally everything is radians; radians are tied to
     #     the URDF joint limits. The robot bus is normalized (use_degrees=False),
     #     so send/receive convert normalized <-> radians at the boundary. ---
-    def _observation_to_q(self, observation: dict[str, float]) -> np.ndarray:
+    def _state_to_q(self, state: np.ndarray) -> np.ndarray:
         # Robot observations are normalized: body joints span [-100, 100] and the
         # gripper [0, 100]. Map each linearly onto the URDF joint limits (radians).
         q = np.zeros(self.model.nq)
-        for i, joint in enumerate(ARM_JOINTS):
+        for i in range(len(ARM_JOINTS)):
             lower = self.model.lowerPositionLimit[i]
             upper = self.model.upperPositionLimit[i]
-            norm = float(observation[f"{joint}.pos"])
+            norm = float(state[i])
             q[i] = lower + (norm + 100.0) / 200.0 * (upper - lower)
-        q[5] = self._gripper_pct_to_rad(observation["gripper.pos"])
+        q[5] = self._gripper_pct_to_rad(float(state[5]))
         return np.clip(q, self.model.lowerPositionLimit, self.model.upperPositionLimit)
 
     def _degrees_to_q(self, angles: list[float]) -> np.ndarray:
@@ -285,16 +324,16 @@ class SoArmController:
         q[5] = self._gripper_pct_to_rad(angles[5])
         return np.clip(q, self.model.lowerPositionLimit, self.model.upperPositionLimit)
 
-    def _q_to_normalized(self, q: np.ndarray) -> dict[str, float]:
-        # Inverse of _observation_to_q: radians -> normalized units for send_action.
-        action: dict[str, float] = {}
-        for i, joint in enumerate(ARM_JOINTS):
+    def _q_to_normalized(self, q: np.ndarray) -> np.ndarray:
+        # Inverse of _state_to_q: radians -> the normalized 6-vector send_action wants.
+        action = np.zeros(len(JOINTS), dtype=np.float32)
+        for i in range(len(ARM_JOINTS)):
             lower = self.model.lowerPositionLimit[i]
             upper = self.model.upperPositionLimit[i]
             rng = upper - lower
             norm = 0.0 if rng == 0 else (float(q[i]) - lower) / rng * 200.0 - 100.0
-            action[f"{joint}.pos"] = float(np.clip(norm, -100.0, 100.0))
-        action["gripper.pos"] = self._gripper_rad_to_pct(float(q[5]))
+            action[i] = float(np.clip(norm, -100.0, 100.0))
+        action[5] = self._gripper_rad_to_pct(float(q[5]))
         return action
 
     def _q_to_degrees(self, q: np.ndarray) -> dict[str, float]:
@@ -308,10 +347,12 @@ class SoArmController:
     def _read_state(self) -> tuple[np.ndarray | None, np.ndarray | None]:
         # Returns joint positions in radians (None when the URDF model is
         # unavailable) plus the end-effector XYZ.
-        observation = self.robot.get_observation()  # normalized units
+        state = self.robot.read_joint_positions()  # normalized units
+        if state is None:
+            raise RuntimeError("Failed to read joint positions from the arm.")
         if not self.has_fk:
             return None, None
-        q = self._observation_to_q(observation)
+        q = self._state_to_q(state)
         xyz = self._fk_position(q)
         return q, xyz
 
@@ -321,14 +362,19 @@ class SoArmController:
 
     def status(self) -> dict:
         with self.lock:
-            q, xyz = self._read_state()
-            if q is not None:
+            state = self.robot.read_joint_positions()
+            if state is None:
+                raise RuntimeError("Failed to read joint positions from the arm.")
+            if self.has_fk:
+                q = self._state_to_q(state)
                 joints = self._q_to_degrees(q)
+                xyz = self._fk_position(q)
             else:
                 # No URDF model: fall back to the raw normalized observation.
-                joints = self.robot.get_observation()
+                joints = {f"{name}.pos": float(state[i]) for i, name in enumerate(JOINTS)}
+                xyz = None
             return {
-                "connected": self.robot.is_connected,
+                "connected": self.robot.is_connected(),
                 "joints": joints,
                 "xyz": self._xyz_list(xyz),
             }
@@ -353,7 +399,7 @@ class SoArmController:
         for i in range(1, steps + 1):
             alpha = i / steps
             q = start + alpha * (target - start)
-            self.robot.send_action(self._q_to_normalized(q))
+            self.robot.send_joint_positions(self._q_to_normalized(q))
             if i < steps:
                 time.sleep(STEP_DELAY_S)
         return steps
@@ -390,10 +436,8 @@ class SoArmController:
 
 def create_app() -> Flask:
     port = os.getenv("SOARM_PORT", "/dev/ttyACM0")
-    # Selects references/<SOARM_ID>.json as the calibration file (see SoArmController).
-    robot_id = os.getenv("SOARM_ID", "robot_calibration")
-    skip_calibration = os.getenv("SOARM_SKIP_CALIBRATION", "1") != "0"
-    controller = SoArmController(port=port, robot_id=robot_id, skip_calibration=skip_calibration)
+    # Calibration JSON (LeRobot format) fed to LeRobotArmController / SO101.
+    controller = SoArmController(port=port, calibration_path=CALIBRATION_PATH)
     atexit.register(controller.close)
 
     pick_engine = ActPickEngine()
@@ -408,7 +452,7 @@ def create_app() -> Flask:
         return jsonify(
             {
                 "ok": True,
-                "connected": controller.robot.is_connected,
+                "connected": controller.is_connected(),
                 "pick_ready": pick_engine.ready,
                 "pick_error": pick_engine.error,
             }
